@@ -1,0 +1,4 @@
+.direnv/
+.build/
+.DS_Store
+.env.local
