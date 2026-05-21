@@ -19,32 +19,66 @@ struct Bitmap {
         return pixels[y * width + x]
     }
 
-    /// A simple smiley for M1 visual validation. Original art, not Apple's Happy Mac.
+    /// Classic-Mac-style outline smiley at 64x64. The face is just the rim
+    /// (a dithered ring), with filled-dot eyes and a parabolic smile curve.
+    /// Dither bands on the inner and outer edges of the rim provide the 1-bit
+    /// antialiasing that gives the perimeter a soft apparent edge.
     static func smiley() -> Bitmap {
-        let size = 16
+        let size = 64
         var b = Bitmap(width: size, height: size)
-        let cx: Float = 7.5
-        let cy: Float = 7.5
-        let r: Float = 7.0
-        let face = SIMD4<Float>(1.0, 0.86, 0.30, 1.0)
-        let dark = SIMD4<Float>(0.08, 0.08, 0.10, 1.0)
+        let cx: Float = 31.5
+        let cy: Float = 31.5
+        let r: Float = 28.5
+        let set = SIMD4<Float>(1, 1, 1, 1)
+
+        // 1px checker dither for soft edges. The shape is rendered as
+        // empty / 50% / solid (three discrete levels).
+        func checker(_ x: Int, _ y: Int) -> Bool { (x + y) % 2 == 0 }
+
+        // Dithered outline ring: solid 1px core, 1px dithered AA band on each side.
+        func isOutline(_ x: Int, _ y: Int) -> Bool {
+            let dx = Float(x) - cx
+            let dy = Float(y) - cy
+            let dist = (dx * dx + dy * dy).squareRoot()
+            if dist < r - 1.5 || dist > r + 1.5 { return false }
+            if dist >= r - 0.5 && dist <= r + 0.5 { return true }
+            return checker(x, y)
+        }
+
+        // Eyes: small filled discs with 1px dithered edge.
+        func isEye(_ x: Int, _ y: Int) -> Bool {
+            let centers: [(Float, Float)] = [(22, 24), (41, 24)]
+            for (ex, ey) in centers {
+                let dx = Float(x) - ex
+                let dy = Float(y) - ey
+                let d = (dx * dx + dy * dy).squareRoot()
+                if d < 1.8 { return true }
+                if d < 2.6 && checker(x, y) { return true }
+            }
+            return false
+        }
+
+        // Mouth: parabolic smile curve, 1px solid + 1px dithered edges.
+        func isMouth(_ x: Int, _ y: Int) -> Bool {
+            let xc: Float = 31.5
+            let halfW: Float = 12
+            let yCorner: Float = 38
+            let yBottom: Float = 44
+
+            let dx = Float(x) - xc
+            if abs(dx) > halfW { return false }
+            let rel = dx / halfW
+            let yCurve = yCorner + (yBottom - yCorner) * (1 - rel * rel)
+            let d = abs(Float(y) - yCurve)
+            if d < 0.6 { return true }
+            if d < 1.5 && checker(x, y) { return true }
+            return false
+        }
 
         for y in 0..<size {
             for x in 0..<size {
-                let dx = Float(x) - cx
-                let dy = Float(y) - cy
-                let dist = (dx * dx + dy * dy).squareRoot()
-                guard dist <= r else { continue }
-
-                let leftEye = (x == 5 && y == 5)
-                let rightEye = (x == 10 && y == 5)
-                let mouthBottom = (y == 10) && (x >= 6 && x <= 9)
-                let mouthCorner = (y == 9) && (x == 5 || x == 10)
-
-                if leftEye || rightEye || mouthBottom || mouthCorner {
-                    b.set(x: x, y: y, color: dark)
-                } else {
-                    b.set(x: x, y: y, color: face)
+                if isOutline(x, y) || isEye(x, y) || isMouth(x, y) {
+                    b.set(x: x, y: y, color: set)
                 }
             }
         }

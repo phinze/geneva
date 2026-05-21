@@ -9,9 +9,10 @@ struct PixelVertex {
 }
 
 struct Uniforms {
-    var viewProj: simd_float4x4
-    var time: Float
-    var _pad: SIMD3<Float> = .zero
+    var viewProj: simd_float4x4   // offset 0,  size 64
+    var screenSize: SIMD2<Float>  // offset 64, size 8
+    var time: Float               // offset 72, size 4
+    var _pad: Float = 0           // offset 76, size 4
 }
 
 final class Renderer: NSObject {
@@ -32,8 +33,10 @@ final class Renderer: NSObject {
     private let shadowVertexCount: Int
 
     private var depthTexture: MTLTexture?
-    private var depthTextureSize: (Int, Int) = (0, 0)
+    private var msaaColorTexture: MTLTexture?
+    private var attachmentSize: (Int, Int) = (0, 0)
     private static let depthPixelFormat: MTLPixelFormat = .depth32Float
+    private static let sampleCount: Int = 4
 
     private var startTime: CFTimeInterval = 0
     private let bitmapBounds: SIMD2<Float>
@@ -88,6 +91,7 @@ final class Renderer: NSObject {
         pixelDesc.vertexDescriptor = vd
         pixelDesc.colorAttachments[0].pixelFormat = layer.pixelFormat
         pixelDesc.depthAttachmentPixelFormat = Renderer.depthPixelFormat
+        pixelDesc.rasterSampleCount = Renderer.sampleCount
         self.pixelPipelineState = try! device.makeRenderPipelineState(descriptor: pixelDesc)
 
         let shadowDesc = MTLRenderPipelineDescriptor()
@@ -96,6 +100,7 @@ final class Renderer: NSObject {
         shadowDesc.vertexDescriptor = vd
         shadowDesc.colorAttachments[0].pixelFormat = layer.pixelFormat
         shadowDesc.depthAttachmentPixelFormat = Renderer.depthPixelFormat
+        shadowDesc.rasterSampleCount = Renderer.sampleCount
         shadowDesc.colorAttachments[0].isBlendingEnabled = true
         shadowDesc.colorAttachments[0].rgbBlendOperation = .add
         shadowDesc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
@@ -110,6 +115,7 @@ final class Renderer: NSObject {
         bgDesc.fragmentFunction = bgFF
         bgDesc.colorAttachments[0].pixelFormat = layer.pixelFormat
         bgDesc.depthAttachmentPixelFormat = Renderer.depthPixelFormat
+        bgDesc.rasterSampleCount = Renderer.sampleCount
         self.backgroundPipelineState = try! device.makeRenderPipelineState(descriptor: bgDesc)
 
         // Scene depth state: standard less-equal so coplanar faces (top of pixel +
@@ -155,11 +161,16 @@ final class Renderer: NSObject {
         self.displayLink = dl
     }
 
-    /// Pixel box height in world units. Pixels themselves are 1x1 in XZ.
-    private static let pixelHeight: Float = 0.45
-    /// Side-face shading multipliers. Top is 1.0.
-    private static let frontShade: Float = 0.78
-    private static let leftShade: Float = 0.55
+    /// Pixel box height. Zero - pixels are flat tiles. The depth in Apple's
+    /// wallpaper comes from gaps + soft shadow, not from extrusion.
+    private static let pixelHeight: Float = 0.0
+    /// Per-pixel cell inset on each side. Very tight grout - about 2 screen
+    /// pixels of gap at typical zoom.
+    private static let pixelInset: Float = 0.02
+    /// Side-face shading multipliers. Unused at H=0 but kept in case we want
+    /// subtle extrusion back later.
+    private static let frontShade: Float = 0.86
+    private static let leftShade: Float = 0.72
 
     /// Emit a quad as two triangles. Vertices given in CCW order from outside.
     private static func emitQuad(
@@ -179,108 +190,147 @@ final class Renderer: NSObject {
         SIMD4<Float>(c.x * m, c.y * m, c.z * m, c.w)
     }
 
-    /// Each set pixel becomes a 1x1xH box with three visible faces (top, front, left)
-    /// for our camera angle (above, looking at +Z direction with slight yaw to -X).
+    /// Each set pixel becomes a low box with three visible faces (top + +Z + +X).
+    /// Vertex color stores a per-face shade multiplier (1.0 / front / left).
+    /// The actual displayed color is computed in the fragment shader by darkening
+    /// the current background tint, so the rendering stays monochrome with the bg.
     private static func buildPixelVertices(from bitmap: Bitmap) -> [PixelVertex] {
         var verts: [PixelVertex] = []
         verts.reserveCapacity(bitmap.width * bitmap.height * 18)
         let halfW = Float(bitmap.width) * 0.5
         let halfH = Float(bitmap.height) * 0.5
         let H = pixelHeight
+        let inset = pixelInset
 
-        for y in 0..<bitmap.height {
-            for x in 0..<bitmap.width {
-                guard let color = bitmap.colorAt(x: x, y: y) else { continue }
-                let px = Float(x) - halfW
-                let pz = Float(y) - halfH
+        let topShade = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
+        let frontShadeColor = SIMD4<Float>(frontShade, frontShade, frontShade, 1.0)
+        let rightShadeColor = SIMD4<Float>(leftShade, leftShade, leftShade, 1.0)
 
-                // Camera sits at world (+X, +Y, +Z), so the visible faces are
-                // +Y (top), +X (right), +Z (front toward camera).
-
-                // Top face (y = H).
-                emitQuad(
-                    &verts,
-                    SIMD3(px,     H, pz),
-                    SIMD3(px + 1, H, pz),
-                    SIMD3(px + 1, H, pz + 1),
-                    SIMD3(px,     H, pz + 1),
-                    color: color
-                )
-
-                // +Z face (front, facing camera).
-                emitQuad(
-                    &verts,
-                    SIMD3(px,     0, pz + 1),
-                    SIMD3(px + 1, 0, pz + 1),
-                    SIMD3(px + 1, H, pz + 1),
-                    SIMD3(px,     H, pz + 1),
-                    color: shade(color, by: frontShade)
-                )
-
-                // +X face (right).
-                emitQuad(
-                    &verts,
-                    SIMD3(px + 1, 0, pz),
-                    SIMD3(px + 1, 0, pz + 1),
-                    SIMD3(px + 1, H, pz + 1),
-                    SIMD3(px + 1, H, pz),
-                    color: shade(color, by: leftShade)
-                )
-            }
-        }
-        return verts
-    }
-
-    /// Shadow plane (a single flat quad per pixel) on the ground at y = 0, offset
-    /// from the pixel base to simulate a directional light from upper-left.
-    private static func buildShadowVertices(from bitmap: Bitmap) -> [PixelVertex] {
-        var verts: [PixelVertex] = []
-        let halfW = Float(bitmap.width) * 0.5
-        let halfH = Float(bitmap.height) * 0.5
-        let offset = SIMD3<Float>(0.55, 0, 0.55)
-        let shadowColor = SIMD4<Float>(0.0, 0.0, 0.0, 0.22)
         for y in 0..<bitmap.height {
             for x in 0..<bitmap.width {
                 guard bitmap.colorAt(x: x, y: y) != nil else { continue }
                 let px = Float(x) - halfW
                 let pz = Float(y) - halfH
+                let x0 = px + inset, x1 = px + 1 - inset
+                let z0 = pz + inset, z1 = pz + 1 - inset
+
+                // Top face (y = H).
                 emitQuad(
                     &verts,
-                    SIMD3(px,     0, pz) + offset,
-                    SIMD3(px,     0, pz + 1) + offset,
-                    SIMD3(px + 1, 0, pz + 1) + offset,
-                    SIMD3(px + 1, 0, pz) + offset,
-                    color: shadowColor
+                    SIMD3(x0, H, z0),
+                    SIMD3(x1, H, z0),
+                    SIMD3(x1, H, z1),
+                    SIMD3(x0, H, z1),
+                    color: topShade
+                )
+
+                // +Z face (front, facing camera).
+                emitQuad(
+                    &verts,
+                    SIMD3(x0, 0, z1),
+                    SIMD3(x1, 0, z1),
+                    SIMD3(x1, H, z1),
+                    SIMD3(x0, H, z1),
+                    color: frontShadeColor
+                )
+
+                // +X face (right).
+                emitQuad(
+                    &verts,
+                    SIMD3(x1, 0, z0),
+                    SIMD3(x1, 0, z1),
+                    SIMD3(x1, H, z1),
+                    SIMD3(x1, H, z0),
+                    color: rightShadeColor
                 )
             }
         }
         return verts
     }
 
-    private func ensureDepthTexture(width: Int, height: Int) -> MTLTexture {
-        if let t = depthTexture, depthTextureSize == (width, height) {
-            return t
+    /// Soft drop shadow under the bitmap. Three layers per set pixel at
+    /// progressively larger offsets and lower alphas - cheap approximation of
+    /// a Gaussian blur, gives a soft halo without a real post-process pass.
+    private static func buildShadowVertices(from bitmap: Bitmap) -> [PixelVertex] {
+        struct Layer {
+            let offset: SIMD3<Float>
+            let expand: Float
+            let alpha: Float
         }
-        let desc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: Renderer.depthPixelFormat,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        desc.storageMode = .private
-        desc.usage = .renderTarget
-        let t = device.makeTexture(descriptor: desc)!
-        depthTexture = t
-        depthTextureSize = (width, height)
-        return t
+        let layers: [Layer] = [
+            Layer(offset: SIMD3(0.03, -0.002, 0.03), expand: 0.00, alpha: 0.055),
+            Layer(offset: SIMD3(0.09, -0.004, 0.09), expand: 0.08, alpha: 0.038),
+            Layer(offset: SIMD3(0.18, -0.006, 0.18), expand: 0.20, alpha: 0.024),
+            Layer(offset: SIMD3(0.32, -0.008, 0.32), expand: 0.36, alpha: 0.014),
+            Layer(offset: SIMD3(0.52, -0.010, 0.52), expand: 0.58, alpha: 0.008),
+        ]
+
+        var verts: [PixelVertex] = []
+        verts.reserveCapacity(bitmap.width * bitmap.height * layers.count * 6)
+        let halfW = Float(bitmap.width) * 0.5
+        let halfH = Float(bitmap.height) * 0.5
+
+        for y in 0..<bitmap.height {
+            for x in 0..<bitmap.width {
+                guard bitmap.colorAt(x: x, y: y) != nil else { continue }
+                let px = Float(x) - halfW
+                let pz = Float(y) - halfH
+                for layer in layers {
+                    let x0 = px - layer.expand
+                    let x1 = px + 1 + layer.expand
+                    let z0 = pz - layer.expand
+                    let z1 = pz + 1 + layer.expand
+                    let color = SIMD4<Float>(0, 0, 0, layer.alpha)
+                    emitQuad(
+                        &verts,
+                        SIMD3(x0, 0, z0) + layer.offset,
+                        SIMD3(x0, 0, z1) + layer.offset,
+                        SIMD3(x1, 0, z1) + layer.offset,
+                        SIMD3(x1, 0, z0) + layer.offset,
+                        color: color
+                    )
+                }
+            }
+        }
+        return verts
+    }
+
+    /// Returns (msaaColor, depth). Both are multisampled and recreated whenever
+    /// the drawable size changes.
+    private func ensureAttachmentTextures(width: Int, height: Int, colorFormat: MTLPixelFormat) -> (MTLTexture, MTLTexture) {
+        if let c = msaaColorTexture, let d = depthTexture, attachmentSize == (width, height) {
+            return (c, d)
+        }
+        let colorDesc = MTLTextureDescriptor()
+        colorDesc.textureType = .type2DMultisample
+        colorDesc.pixelFormat = colorFormat
+        colorDesc.width = width
+        colorDesc.height = height
+        colorDesc.sampleCount = Renderer.sampleCount
+        colorDesc.storageMode = .private
+        colorDesc.usage = .renderTarget
+        let color = device.makeTexture(descriptor: colorDesc)!
+
+        let depthDesc = MTLTextureDescriptor()
+        depthDesc.textureType = .type2DMultisample
+        depthDesc.pixelFormat = Renderer.depthPixelFormat
+        depthDesc.width = width
+        depthDesc.height = height
+        depthDesc.sampleCount = Renderer.sampleCount
+        depthDesc.storageMode = .private
+        depthDesc.usage = .renderTarget
+        let depth = device.makeTexture(descriptor: depthDesc)!
+
+        msaaColorTexture = color
+        depthTexture = depth
+        attachmentSize = (width, height)
+        return (color, depth)
     }
 
     private func viewProjMatrix(aspect: Float) -> simd_float4x4 {
         // Camera placed via spherical coords around the bitmap origin.
-        // Yaw 22.5° matches Apple's .program files; pitch (elevation above the
-        // bitmap plane) chosen to clearly show the voxel side faces.
-        let yaw: Float = 22.5 * .pi / 180
-        let pitch: Float = 35.0 * .pi / 180
+        let yaw: Float = 16.0 * .pi / 180
+        let pitch: Float = 28.0 * .pi / 180
 
         let distance: Float = 60
         let cy = cos(yaw), sy = sin(yaw)
@@ -292,9 +342,10 @@ final class Renderer: NSObject {
         )
         let view = simd_float4x4(lookAtEye: eye, target: .zero, up: SIMD3<Float>(0, 1, 0))
 
-        // Fit the bitmap roughly. Tilted projection foreshortens, so a 16-wide
-        // bitmap projects to ~14 wide horizontally and ~13 tall vertically.
-        let extent: Float = max(bitmapBounds.x, bitmapBounds.y) * 0.55
+        // Heavily zoomed in - bitmap overflows the window, giving the
+        // "super-zoomed pixel screen" vibe Apple's wallpaper uses for its
+        // close-up shots.
+        let extent: Float = max(bitmapBounds.x, bitmapBounds.y) * 0.22
         let halfH = extent
         let halfW = extent * aspect
         let ortho = simd_float4x4(
@@ -309,12 +360,17 @@ final class Renderer: NSObject {
 extension Renderer: CAMetalDisplayLinkDelegate {
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         let drawable = update.drawable
-        let depth = ensureDepthTexture(width: drawable.texture.width, height: drawable.texture.height)
+        let (msaaColor, depth) = ensureAttachmentTextures(
+            width: drawable.texture.width,
+            height: drawable.texture.height,
+            colorFormat: drawable.texture.pixelFormat
+        )
 
         let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = drawable.texture
+        descriptor.colorAttachments[0].texture = msaaColor
+        descriptor.colorAttachments[0].resolveTexture = drawable.texture
         descriptor.colorAttachments[0].loadAction = .clear
-        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].storeAction = .multisampleResolve
         descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         descriptor.depthAttachment.texture = depth
         descriptor.depthAttachment.loadAction = .clear
@@ -326,8 +382,13 @@ extension Renderer: CAMetalDisplayLinkDelegate {
         else { return }
 
         let now = Float(CACurrentMediaTime() - startTime)
-        let aspect = Float(drawable.texture.width) / Float(drawable.texture.height)
-        var uniforms = Uniforms(viewProj: viewProjMatrix(aspect: aspect), time: now)
+        let texW = Float(drawable.texture.width)
+        let texH = Float(drawable.texture.height)
+        var uniforms = Uniforms(
+            viewProj: viewProjMatrix(aspect: texW / texH),
+            screenSize: SIMD2<Float>(texW, texH),
+            time: now
+        )
 
         // Background (full-screen triangle, no vertex buffer).
         encoder.setRenderPipelineState(backgroundPipelineState)
@@ -344,10 +405,12 @@ extension Renderer: CAMetalDisplayLinkDelegate {
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: shadowVertexCount)
 
-        // Pixels.
+        // Pixels. Fragment shader needs the uniforms too so it can sample the
+        // bg color at its screen position for the monochrome-tint look.
         encoder.setRenderPipelineState(pixelPipelineState)
         encoder.setVertexBuffer(pixelVertexBuffer, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: pixelVertexCount)
 
         encoder.endEncoding()

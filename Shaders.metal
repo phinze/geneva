@@ -13,8 +13,31 @@ struct VertexOut {
 
 struct Uniforms {
     float4x4 viewProj;
+    float2   screenSize;
     float    time;
+    float    _pad;
 };
+
+// HSV -> RGB (h, s, v all in 0..1).
+static float3 hsv2rgb(float h, float s, float v) {
+    float3 c = float3(abs(h * 6.0 - 3.0) - 1.0,
+                      2.0 - abs(h * 6.0 - 2.0),
+                      2.0 - abs(h * 6.0 - 4.0));
+    c = clamp(c, 0.0, 1.0);
+    c = ((c - 1.0) * s + 1.0) * v;
+    return c;
+}
+
+// The backdrop tint at a given screen UV (uv.y = 1 is top of screen) and time.
+// Hue cycles slowly. Saturation and value run a gentle vertical gradient so
+// the backdrop has more depth than a flat color.
+static float3 phosphorBackdrop(float2 uv, float t) {
+    float hueT = t * (1.0 / 60.0);
+    float hue = fract(hueT + uv.y * 0.10);
+    float sat = mix(0.40, 0.30, uv.y);
+    float val = mix(0.95, 1.00, uv.y);
+    return hsv2rgb(hue, sat, val);
+}
 
 vertex VertexOut pixelVertex(VertexIn in [[stage_in]],
                              constant Uniforms& u [[buffer(1)]]) {
@@ -24,8 +47,22 @@ vertex VertexOut pixelVertex(VertexIn in [[stage_in]],
     return out;
 }
 
-fragment float4 pixelFragment(VertexOut in [[stage_in]]) {
-    return in.color;
+fragment float4 pixelFragment(VertexOut in [[stage_in]],
+                              constant Uniforms& u [[buffer(0)]]) {
+    // Recompute the backdrop tint at this fragment's screen position so the
+    // pixel reads as a darker version of whatever color the bg currently is
+    // behind it. [[position]].y increases downward in Metal; the bg uv.y
+    // increases upward, so we flip.
+    float2 uv = float2(in.position.x / u.screenSize.x,
+                       1.0 - in.position.y / u.screenSize.y);
+    float3 bg = phosphorBackdrop(uv, u.time);
+    // Make the pixel a faint, semi-translucent overlay on the bg: same hue,
+    // slightly desaturated, modestly darker. The bg's vertical gradient
+    // propagates through each pixel because we sample the bg per-fragment.
+    float lum = dot(bg, float3(0.299, 0.587, 0.114));
+    float3 desat = mix(float3(lum), bg, 0.72);  // keep most of the bg color
+    float3 lit = desat * 0.72 * in.color.r;
+    return float4(lit, 1.0);
 }
 
 fragment float4 shadowFragment(VertexOut in [[stage_in]]) {
@@ -38,7 +75,7 @@ struct BgVertexOut {
 };
 
 vertex BgVertexOut backgroundVertex(uint vid [[vertex_id]]) {
-    // Full-screen triangle covering NDC -1..1
+    // Full-screen triangle covering NDC -1..1.
     float2 positions[3] = {
         float2(-1.0, -1.0),
         float2( 3.0, -1.0),
@@ -52,24 +89,7 @@ vertex BgVertexOut backgroundVertex(uint vid [[vertex_id]]) {
     return out;
 }
 
-// HSV -> RGB (h in 0..1, s/v in 0..1)
-static float3 hsv2rgb(float h, float s, float v) {
-    float3 c = float3(abs(h * 6.0 - 3.0) - 1.0,
-                      2.0 - abs(h * 6.0 - 2.0),
-                      2.0 - abs(h * 6.0 - 4.0));
-    c = clamp(c, 0.0, 1.0);
-    c = ((c - 1.0) * s + 1.0) * v;
-    return c;
-}
-
 fragment float4 backgroundFragment(BgVertexOut in [[stage_in]],
                                     constant Uniforms& u [[buffer(0)]]) {
-    // Gentle hue rotation: full cycle every ~60 seconds.
-    // Vertical gradient adds a soft top-to-bottom hue shift so the backdrop
-    // doesn't look like a flat color.
-    float t = u.time * (1.0 / 60.0);
-    float hue = fract(t + in.uv.y * 0.18);
-    // Pastel: low saturation, high value.
-    float3 c = hsv2rgb(hue, 0.42, 0.98);
-    return float4(c, 1.0);
+    return float4(phosphorBackdrop(in.uv, u.time), 1.0);
 }
