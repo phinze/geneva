@@ -27,10 +27,13 @@ final class Renderer: NSObject {
     private let layer: CAMetalLayer
     private var displayLink: CAMetalDisplayLink?
 
-    private let pixelVertexBuffer: MTLBuffer
-    private let pixelVertexCount: Int
-    private let shadowVertexBuffer: MTLBuffer
-    private let shadowVertexCount: Int
+    private let canvas: PhosphorCanvas
+    private var lastRenderedVersion: UInt64 = .max
+
+    private var pixelVertexBuffer: MTLBuffer?
+    private var pixelVertexCount: Int = 0
+    private var shadowVertexBuffer: MTLBuffer?
+    private var shadowVertexCount: Int = 0
 
     private var depthTexture: MTLTexture?
     private var msaaColorTexture: MTLTexture?
@@ -39,9 +42,8 @@ final class Renderer: NSObject {
     private static let sampleCount: Int = 4
 
     private var startTime: CFTimeInterval = 0
-    private let bitmapBounds: SIMD2<Float>
 
-    init(layer: CAMetalLayer) {
+    init(layer: CAMetalLayer, canvas: PhosphorCanvas) {
         guard let device = MTLCreateSystemDefaultDevice() else {
             fatalError("No Metal device")
         }
@@ -131,24 +133,7 @@ final class Renderer: NSObject {
         bgDepthDesc.isDepthWriteEnabled = false
         self.backgroundDepthState = device.makeDepthStencilState(descriptor: bgDepthDesc)!
 
-        let bitmap = Bitmap.smiley()
-        self.bitmapBounds = SIMD2<Float>(Float(bitmap.width), Float(bitmap.height))
-
-        let pixelVerts = Renderer.buildPixelVertices(from: bitmap)
-        self.pixelVertexCount = pixelVerts.count
-        self.pixelVertexBuffer = device.makeBuffer(
-            bytes: pixelVerts,
-            length: MemoryLayout<PixelVertex>.stride * pixelVerts.count,
-            options: .storageModeShared
-        )!
-
-        let shadowVerts = Renderer.buildShadowVertices(from: bitmap)
-        self.shadowVertexCount = shadowVerts.count
-        self.shadowVertexBuffer = device.makeBuffer(
-            bytes: shadowVerts,
-            length: MemoryLayout<PixelVertex>.stride * shadowVerts.count,
-            options: .storageModeShared
-        )!
+        self.canvas = canvas
 
         super.init()
     }
@@ -209,7 +194,11 @@ final class Renderer: NSObject {
         for y in 0..<bitmap.height {
             for x in 0..<bitmap.width {
                 guard bitmap.colorAt(x: x, y: y) != nil else { continue }
-                let px = Float(x) - halfW
+                // The camera sits in +X/+Z and the lookAt's "right" axis ends
+                // up pointing toward -X world, so world +X projects to the
+                // screen LEFT. We want bitmap x=0 on the screen LEFT, so flip
+                // here: high bitmap x -> low world X.
+                let px = halfW - Float(x) - 1
                 let pz = Float(y) - halfH
                 let x0 = px + inset, x1 = px + 1 - inset
                 let z0 = pz + inset, z1 = pz + 1 - inset
@@ -273,7 +262,9 @@ final class Renderer: NSObject {
         for y in 0..<bitmap.height {
             for x in 0..<bitmap.width {
                 guard bitmap.colorAt(x: x, y: y) != nil else { continue }
-                let px = Float(x) - halfW
+                // Matches the X flip in buildPixelVertices so shadows track
+                // their pixels.
+                let px = halfW - Float(x) - 1
                 let pz = Float(y) - halfH
                 for layer in layers {
                     let x0 = px - layer.expand
@@ -329,8 +320,11 @@ final class Renderer: NSObject {
 
     private func viewProjMatrix(aspect: Float) -> simd_float4x4 {
         // Camera placed via spherical coords around the bitmap origin.
-        let yaw: Float = 16.0 * .pi / 180
-        let pitch: Float = 28.0 * .pi / 180
+        // Distance is somewhat arbitrary under an orthographic projection -
+        // it only matters that the bitmap lands between the near/far planes.
+        let cam = canvas.camera
+        let yaw = cam.yaw * .pi / 180
+        let pitch = cam.pitch * .pi / 180
 
         let distance: Float = 60
         let cy = cos(yaw), sy = sin(yaw)
@@ -342,12 +336,8 @@ final class Renderer: NSObject {
         )
         let view = simd_float4x4(lookAtEye: eye, target: .zero, up: SIMD3<Float>(0, 1, 0))
 
-        // Heavily zoomed in - bitmap overflows the window, giving the
-        // "super-zoomed pixel screen" vibe Apple's wallpaper uses for its
-        // close-up shots.
-        let extent: Float = max(bitmapBounds.x, bitmapBounds.y) * 0.22
-        let halfH = extent
-        let halfW = extent * aspect
+        let halfH = cam.extent
+        let halfW = cam.extent * aspect
         let ortho = simd_float4x4(
             orthoLeft: -halfW, right: halfW,
             bottom: -halfH, top: halfH,
@@ -357,8 +347,43 @@ final class Renderer: NSObject {
     }
 }
 
+extension Renderer {
+    /// Let the canvas mutate itself for this frame, then refresh our vertex
+    /// buffers if the bitmap actually changed since last time. For
+    /// frequently-mutating canvases (the clock demo bumps the version on
+    /// every clear + draw) this rebuilds every frame; for static canvases
+    /// it runs exactly once.
+    private func syncCanvasGeometry(now: Date) {
+        canvas.tick(now: now)
+        if canvas.version == lastRenderedVersion { return }
+        lastRenderedVersion = canvas.version
+
+        let pixelVerts = Renderer.buildPixelVertices(from: canvas.bitmap)
+        pixelVertexCount = pixelVerts.count
+        pixelVertexBuffer = pixelVertexCount > 0
+            ? device.makeBuffer(
+                bytes: pixelVerts,
+                length: MemoryLayout<PixelVertex>.stride * pixelVertexCount,
+                options: .storageModeShared
+            )
+            : nil
+
+        let shadowVerts = Renderer.buildShadowVertices(from: canvas.bitmap)
+        shadowVertexCount = shadowVerts.count
+        shadowVertexBuffer = shadowVertexCount > 0
+            ? device.makeBuffer(
+                bytes: shadowVerts,
+                length: MemoryLayout<PixelVertex>.stride * shadowVertexCount,
+                options: .storageModeShared
+            )
+            : nil
+    }
+}
+
 extension Renderer: CAMetalDisplayLinkDelegate {
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        syncCanvasGeometry(now: Date())
+
         let drawable = update.drawable
         let (msaaColor, depth) = ensureAttachmentTextures(
             width: drawable.texture.width,
@@ -399,19 +424,23 @@ extension Renderer: CAMetalDisplayLinkDelegate {
         // Scene draws (shadow + pixels) all use the standard depth state.
         encoder.setDepthStencilState(sceneDepthState)
 
-        // Shadow first so it sits beneath the pixels.
-        encoder.setRenderPipelineState(shadowPipelineState)
-        encoder.setVertexBuffer(shadowVertexBuffer, offset: 0, index: 0)
-        encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: shadowVertexCount)
+        if let shadowBuf = shadowVertexBuffer, shadowVertexCount > 0 {
+            // Shadow first so it sits beneath the pixels.
+            encoder.setRenderPipelineState(shadowPipelineState)
+            encoder.setVertexBuffer(shadowBuf, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: shadowVertexCount)
+        }
 
-        // Pixels. Fragment shader needs the uniforms too so it can sample the
-        // bg color at its screen position for the monochrome-tint look.
-        encoder.setRenderPipelineState(pixelPipelineState)
-        encoder.setVertexBuffer(pixelVertexBuffer, offset: 0, index: 0)
-        encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: pixelVertexCount)
+        if let pixelBuf = pixelVertexBuffer, pixelVertexCount > 0 {
+            // Pixels. Fragment shader needs the uniforms too so it can sample
+            // the bg color at its screen position for the monochrome-tint look.
+            encoder.setRenderPipelineState(pixelPipelineState)
+            encoder.setVertexBuffer(pixelBuf, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: pixelVertexCount)
+        }
 
         encoder.endEncoding()
         commandBuffer.present(drawable)

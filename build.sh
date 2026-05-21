@@ -27,6 +27,9 @@ xcrun -sdk macosx swiftc \
     App.swift \
     RendererView.swift \
     Renderer.swift \
+    PhosphorCanvas.swift \
+    Sprite.swift \
+    DigitFont.swift \
     Bitmap.swift
 
 # Bundle metadata.

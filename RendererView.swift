@@ -3,18 +3,22 @@ import AppKit
 import QuartzCore
 
 struct RendererView: NSViewRepresentable {
+    let canvas: PhosphorCanvas
+
     func makeNSView(context: Context) -> RendererNSView {
-        RendererNSView()
+        RendererNSView(canvas: canvas)
     }
 
     func updateNSView(_ nsView: RendererNSView, context: Context) {}
 }
 
 final class RendererNSView: NSView {
+    private let canvas: PhosphorCanvas
     private var renderer: Renderer?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    init(canvas: PhosphorCanvas) {
+        self.canvas = canvas
+        super.init(frame: .zero)
         wantsLayer = true
     }
 
@@ -32,7 +36,7 @@ final class RendererNSView: NSView {
         else { return }
 
         metalLayer.contentsScale = window.backingScaleFactor
-        let r = Renderer(layer: metalLayer)
+        let r = Renderer(layer: metalLayer, canvas: canvas)
         r.start()
         self.renderer = r
         updateDrawableSize()
