@@ -68,7 +68,9 @@ swiftc \
     Extension/ExtensionLog.swift \
     Extension/XPCHandler.swift \
     Extension/SettingsProvider.swift \
-    Extension/CodableShims.swift
+    Extension/CodableShims.swift \
+    Extension/RuntimeHelpers.swift \
+    Extension/WallpaperState.swift
 
 cp Extension/Info.plist "$EXT_CONTENTS/Info.plist"
 echo -n "XPC!????" > "$EXT_CONTENTS/PkgInfo"
