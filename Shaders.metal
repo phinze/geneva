@@ -31,10 +31,21 @@ static float3 hsv2rgb(float h, float s, float v) {
 // The backdrop tint at a given screen UV (uv.y = 1 is top of screen) and time.
 // Hue cycles slowly. Saturation and value run a gentle vertical gradient so
 // the backdrop has more depth than a flat color.
+//
+// Saturation is also hue-aware: the blue/cyan portion of the wheel pulls
+// toward near-white. macOS Sonoma+ darkens the wallpaper into a translucent
+// menubar tint and then picks text color against that overlay. Cool hues
+// have low R+G contribution to luminance, so when darkened they fall under
+// the threshold and the menubar flips to white text once per cycle. Fading
+// the saturation around blue/cyan keeps the darkened overlay above threshold
+// there. Magenta/purple recovers past hue 0.85 because it has enough red to
+// stay readable.
 static float3 phosphorBackdrop(float2 uv, float t) {
     float hueT = t * (1.0 / 60.0);
     float hue = fract(hueT + uv.y * 0.10);
-    float sat = mix(0.40, 0.30, uv.y);
+    float coolWeight = smoothstep(0.40, 0.60, hue) * (1.0 - smoothstep(0.60, 0.85, hue));
+    float baseSat = mix(0.30, 0.22, uv.y);
+    float sat = baseSat * (1.0 - coolWeight * 0.85);
     float val = mix(0.95, 1.00, uv.y);
     return hsv2rgb(hue, sat, val);
 }
