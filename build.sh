@@ -85,11 +85,11 @@ echo -n "XPC!????" > "$EXT_CONTENTS/PkgInfo"
 mkdir -p "$EXT_CONTENTS/Resources"
 cp Shaders.metal "$EXT_CONTENTS/Resources/Shaders.metal"
 
-# Generate the picker thumbnail at build time. It's a static placeholder
-# for M3a; M3b will swap in a live preview.
-echo "Generating extension thumbnail..."
-mkdir -p "$EXT_CONTENTS/Resources"
-swift Extension/MakeThumbnail.swift "$EXT_CONTENTS/Resources/thumbnail.png"
+# Picker thumbnail. Pre-rendered cap of the windowed-host-app renderer
+# (1024×674, clock visible, title-bar cropped) committed at
+# Extension/thumbnail.png. To refresh: rebuild + install, screencap the
+# host window, crop title bar, drop in place.
+cp Extension/thumbnail.png "$EXT_CONTENTS/Resources/thumbnail.png"
 
 # --- Sign -------------------------------------------------------------------
 
