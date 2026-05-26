@@ -11,6 +11,8 @@ native resolution, so the pixels stay vector-crisp instead of turning into
 rasterized video mush. The aesthetic is classic Mac System 6 viewed from a
 slight angle, with the warmth of CRT phosphor.
 
+![Geneva running the built-in clock demo](Extension/thumbnail.png)
+
 ## Status
 
 Early. See `CLAUDE.md` for the project's architecture notes and the
