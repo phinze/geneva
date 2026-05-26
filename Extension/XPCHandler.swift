@@ -103,8 +103,33 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     }
 
     func snapshot(withId id: Any?, reply: @escaping @Sendable (Any?, (any Error)?) -> Void) {
-        extensionLog("snapshot id=\(String(describing: id))")
-        reply(nil, nil)
+        let wallpaperID = extractUUID(from: id)
+        guard let id = wallpaperID,
+              let active = WallpaperState.shared.get(wallpaperID: id),
+              let renderer = active.renderer
+        else {
+            extensionLog("snapshot id=\(wallpaperID ?? "nil") no active renderer, replying nil")
+            reply(nil, nil)
+            return
+        }
+
+        let w = Int(active.rootLayer.frame.width * active.rootLayer.contentsScale)
+        let h = Int(active.rootLayer.frame.height * active.rootLayer.contentsScale)
+        guard let surface = renderer.renderSnapshot(width: w, height: h) else {
+            extensionLog("snapshot id=\(id) renderSnapshot failed")
+            reply(nil, NSError(domain: "PhosphorCanvas", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to render snapshot IOSurface",
+            ]))
+            return
+        }
+        guard let replyObj = createSnapshotXPC(surface: surface) else {
+            reply(nil, NSError(domain: "PhosphorCanvas", code: 4, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to build WallpaperSnapshotXPC",
+            ]))
+            return
+        }
+        extensionLog("snapshot id=\(id) replied \(w)x\(h)")
+        reply(replyObj, nil)
     }
 
     // MARK: - Settings

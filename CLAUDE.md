@@ -134,10 +134,16 @@ ever reached.
      server-side, `CAMetalLayer` as a child of `caContext.layer`. The
      `PhosphorCanvas` API and clock sprite come along unchanged. Done
      when the clock ticks live on the desktop.
-   - **M3d — Screen saver surface.** Populate the `screenSaver` view
-     model alongside `desktop`, route `acquire()` on content type. Lock
-     screen rides along automatically once `snapshot()` returns a decent
-     poster.
+   - **M3d — Real `snapshot()`.** Live IOSurface-backed render so the
+     picker preview tile shows current content (instead of the static
+     rainbow placeholder) and the agent stops spamming
+     WallpaperExtensionError 2. The Renderer's per-frame render pass
+     extracted into a shared helper so display-link and one-shot
+     snapshot share the code path. Screen saver dropped from M3d scope:
+     the Custom screen-saver picker only enumerates legacy `.saver`
+     bundles, not ExtensionFoundation wallpaper extensions; Automatic
+     mode reuses our desktop extension which is functionally
+     equivalent.
 
 ## What we won't do
 

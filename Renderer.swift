@@ -396,18 +396,59 @@ extension Renderer {
 
 extension Renderer: CAMetalDisplayLinkDelegate {
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-        syncCanvasGeometry(now: Date())
-
         let drawable = update.drawable
+        guard let commandBuffer = encodeFrame(into: drawable.texture, now: Date()) else { return }
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+    }
+
+    /// Render one frame into a fresh IOSurface-backed Metal texture and
+    /// return the surface. Blocks until the GPU completes so the caller
+    /// can hand the surface to WindowServer (via `WallpaperSnapshotXPC`)
+    /// immediately.
+    func renderSnapshot(width: Int, height: Int) -> IOSurface? {
+        let props: [String: Any] = [
+            kIOSurfaceWidth as String: width,
+            kIOSurfaceHeight as String: height,
+            kIOSurfacePixelFormat as String: kCVPixelFormatType_32BGRA,
+            kIOSurfaceBytesPerElement as String: 4,
+            kIOSurfaceBytesPerRow as String: width * 4,
+        ]
+        guard let surface = IOSurfaceCreate(props as CFDictionary) else { return nil }
+
+        let texDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false,
+        )
+        texDesc.usage = [.renderTarget, .shaderRead]
+        guard let texture = device.makeTexture(descriptor: texDesc, iosurface: surface, plane: 0) else {
+            return nil
+        }
+
+        guard let commandBuffer = encodeFrame(into: texture, now: Date()) else { return nil }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        return surface
+    }
+
+    /// Encode one frame's draw calls with `target` as the resolve texture.
+    /// Caller decides whether to present (display link) or just commit and
+    /// wait (snapshot). Returns nil if the command buffer / encoder can't
+    /// be created.
+    private func encodeFrame(into target: MTLTexture, now: Date) -> MTLCommandBuffer? {
+        syncCanvasGeometry(now: now)
+
         let (msaaColor, depth) = ensureAttachmentTextures(
-            width: drawable.texture.width,
-            height: drawable.texture.height,
-            colorFormat: drawable.texture.pixelFormat
+            width: target.width,
+            height: target.height,
+            colorFormat: target.pixelFormat,
         )
 
         let descriptor = MTLRenderPassDescriptor()
         descriptor.colorAttachments[0].texture = msaaColor
-        descriptor.colorAttachments[0].resolveTexture = drawable.texture
+        descriptor.colorAttachments[0].resolveTexture = target
         descriptor.colorAttachments[0].loadAction = .clear
         descriptor.colorAttachments[0].storeAction = .multisampleResolve
         descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -418,15 +459,15 @@ extension Renderer: CAMetalDisplayLinkDelegate {
 
         guard let commandBuffer = commandQueue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
-        else { return }
+        else { return nil }
 
-        let now = Float(CACurrentMediaTime() - startTime)
-        let texW = Float(drawable.texture.width)
-        let texH = Float(drawable.texture.height)
+        let nowSec = Float(CACurrentMediaTime() - startTime)
+        let texW = Float(target.width)
+        let texH = Float(target.height)
         var uniforms = Uniforms(
             viewProj: viewProjMatrix(aspect: texW / texH),
             screenSize: SIMD2<Float>(texW, texH),
-            time: now
+            time: nowSec,
         )
 
         // Background (full-screen triangle, no vertex buffer).
@@ -457,8 +498,7 @@ extension Renderer: CAMetalDisplayLinkDelegate {
         }
 
         encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        return commandBuffer
     }
 }
 

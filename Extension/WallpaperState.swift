@@ -34,6 +34,12 @@ final class WallpaperState: @unchecked Sendable {
         byID[wallpaperID] = active
     }
 
+    func get(wallpaperID: String) -> ActiveWallpaper? {
+        lock.lock()
+        defer { lock.unlock() }
+        return byID[wallpaperID]
+    }
+
     @discardableResult
     func remove(wallpaperID: String) -> ActiveWallpaper? {
         lock.lock()

@@ -10,6 +10,7 @@
 // The standard NSXPCConnection encoding takes it from there.
 
 import Foundation
+import IOSurface
 
 /// Build a `WallpaperRemoteContextXPC` carrying the given `CAContext.contextId`.
 ///
@@ -33,5 +34,23 @@ func createRemoteContextXPC(contextId: UInt32) -> AnyObject? {
         8
     }
     ptr.advanced(by: offset).storeBytes(of: contextId, as: UInt32.self)
+    return obj
+}
+
+/// Build a `WallpaperSnapshotXPC` wrapping the given IOSurface. The real
+/// class has a `rawValue` ivar at offset 8 holding a WallpaperSnapshot
+/// struct whose first field is a refcounted IOSurface pointer. We retain
+/// the surface so the wrapper owns it across the XPC handoff.
+func createSnapshotXPC(surface: IOSurface) -> AnyObject? {
+    guard let realClass = objc_getClass("WallpaperSnapshotXPC") as? AnyClass,
+          let raw = class_createInstance(realClass, 0)
+    else {
+        extensionLog("  [Snapshot] could not create WallpaperSnapshotXPC")
+        return nil
+    }
+    let obj = raw as AnyObject
+    let ptr = Unmanaged.passUnretained(obj).toOpaque()
+    let surfacePtr = Unmanaged.passRetained(surface).toOpaque()
+    ptr.advanced(by: 8).storeBytes(of: surfacePtr, as: UnsafeRawPointer.self)
     return obj
 }
