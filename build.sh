@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-APP_NAME="PhosphorCanvas"
-EXT_NAME="PhosphorCanvasExtension"
+APP_NAME="Geneva"
+EXT_NAME="GenevaExtension"
 BUILD_DIR=".build/app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
@@ -37,7 +37,7 @@ swiftc \
     App.swift \
     RendererView.swift \
     Renderer.swift \
-    PhosphorCanvas.swift \
+    GenevaCanvas.swift \
     Sprite.swift \
     DigitFont.swift \
     Bitmap.swift
@@ -72,7 +72,7 @@ swiftc \
     Extension/RuntimeHelpers.swift \
     Extension/WallpaperState.swift \
     Renderer.swift \
-    PhosphorCanvas.swift \
+    GenevaCanvas.swift \
     Sprite.swift \
     DigitFont.swift \
     Bitmap.swift

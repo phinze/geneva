@@ -13,12 +13,12 @@ import AppKit
 import Foundation
 
 func buildSettingsViewModelsXPC() -> AnyObject? {
-    let bundleID = Bundle.main.bundleIdentifier ?? "dev.phinze.phosphor-canvas.Extension"
+    let bundleID = Bundle.main.bundleIdentifier ?? "ph.inze.geneva.Extension"
     let thumbnailURL = Bundle.main.url(forResource: "thumbnail", withExtension: "png")
         ?? URL(fileURLWithPath: "/")
 
     let choiceID = ChoiceID(
-        id: "phosphor-canvas-placeholder",
+        id: "geneva-placeholder",
         descriptor: ChoiceIDDescriptor(
             provider: ChoiceProviderID(rawValue: bundleID),
             identifier: "placeholder",
@@ -31,8 +31,8 @@ func buildSettingsViewModelsXPC() -> AnyObject? {
         id: choiceID,
         provider: ChoiceProviderID(rawValue: bundleID),
         identifier: "placeholder",
-        name: "Phosphor Canvas",
-        localizedDescription: "Tilted-3D pixel art wallpaper (M3a placeholder)",
+        name: "Geneva",
+        localizedDescription: "Tilted-3D pixel art wallpaper",
         thumbnail: .image(url: thumbnailURL),
         isDownloaded: true,
         options: []
@@ -40,7 +40,7 @@ func buildSettingsViewModelsXPC() -> AnyObject? {
 
     let item = SettingsItem(
         id: choiceID,
-        localizedName: "Phosphor Canvas",
+        localizedName: "Geneva",
         thumbnail: .image(url: thumbnailURL),
         choice: choice,
         contentBadge: .dynamic,
@@ -50,9 +50,9 @@ func buildSettingsViewModelsXPC() -> AnyObject? {
     )
 
     let group = SettingsGroup(
-        id: GroupID(id: "phosphor-canvas"),
+        id: GroupID(id: "geneva"),
         items: [item],
-        localizedName: "Phosphor Canvas",
+        localizedName: "Geneva",
         disposability: .none,
         sortOrder: -100,
         sortID: GroupSortID(id: "com.apple.wallpaper.aerials"),

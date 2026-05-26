@@ -30,7 +30,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         }
         guard caContext.contextId != 0 else {
             extensionLog("  acquire: contextId=0, remoteContext creation failed")
-            reply(nil, NSError(domain: "PhosphorCanvas", code: 1, userInfo: [
+            reply(nil, NSError(domain: "GenevaCanvas", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "CAContext.remoteContext returned id 0",
             ]))
             return
@@ -60,7 +60,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         // Same clock demo App.swift wires up for the windowed renderer.
         // M3d-ish ambition: route this off the choice config so screensaver
         // can pick a different sprite than desktop.
-        let canvas = PhosphorCanvas(width: 64, height: 24)
+        let canvas = GenevaCanvas(width: 64, height: 24)
         canvas.onTick = { canvas, now in
             canvas.clear()
             canvas.drawCentered(.clock(format: .hhmmss), now: now)
@@ -79,7 +79,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         }
 
         guard let replyObj = createRemoteContextXPC(contextId: caContext.contextId) else {
-            reply(nil, NSError(domain: "PhosphorCanvas", code: 2, userInfo: [
+            reply(nil, NSError(domain: "GenevaCanvas", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to build WallpaperRemoteContextXPC",
             ]))
             return
@@ -117,13 +117,13 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         let h = Int(active.rootLayer.frame.height * active.rootLayer.contentsScale)
         guard let surface = renderer.renderSnapshot(width: w, height: h) else {
             extensionLog("snapshot id=\(id) renderSnapshot failed")
-            reply(nil, NSError(domain: "PhosphorCanvas", code: 3, userInfo: [
+            reply(nil, NSError(domain: "GenevaCanvas", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to render snapshot IOSurface",
             ]))
             return
         }
         guard let replyObj = createSnapshotXPC(surface: surface) else {
-            reply(nil, NSError(domain: "PhosphorCanvas", code: 4, userInfo: [
+            reply(nil, NSError(domain: "GenevaCanvas", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to build WallpaperSnapshotXPC",
             ]))
             return

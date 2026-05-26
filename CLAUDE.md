@@ -1,9 +1,12 @@
-# phosphor-canvas
+# geneva
 
 A macOS wallpaper engine that renders 2D pixel art with the tilted-3D-voxel
 aesthetic of Apple's "Macintosh" wallpaper. The public API is "here is a 2D
 pixel buffer," and you get a live desktop wallpaper that looks like a System 6
 screen extruded into 3D, floating over a slowly shifting rainbow gradient.
+Named after the classic Mac bitmap font Apple's own scripts still reference
+when they want to draw a clock in System-6 style — perfect spiritual
+ancestor for a wallpaper engine extruding the same aesthetic into 3D.
 
 ## Two ancestors, two contributions
 
@@ -51,9 +54,9 @@ What we learned by poking:
 
 Two products built from one source tree:
 
-- `PhosphorCanvas.app` — host menu bar app. Manages what the wallpaper
+- `Geneva.app` — host menu bar app. Manages what the wallpaper
   draws, settings, preview.
-- `PhosphorCanvasExtension.appex` — the wallpaper extension. Embedded
+- `GenevaExtension.appex` — the wallpaper extension. Embedded
   inside the host app at `Contents/PlugIns/`. Registers with the system as
   a wallpaper provider via the phosphene-style `WallpaperExtensionKit`
   integration. Owns the Metal pipeline.
@@ -113,7 +116,7 @@ ever reached.
 1. **M1 — Standalone renderer.** SwiftUI window hosting a `CAMetalLayer`
    running the five-shader pipeline against a hard-coded 2D bitmap. The
    visual proves out before we touch wallpaper integration.
-2. **M2 — `PhosphorCanvas` API.** A clean Swift type that takes 2D pixel
+2. **M2 — `GenevaCanvas` API.** A clean Swift type that takes 2D pixel
    writes and renders them tilted-3D. Includes a built-in live clock/date
    sprite, the obvious Macintosh-flavored demo.
 3. **M3 — Wallpaper extension.** Adopt phosphene's integration pattern.
@@ -132,7 +135,7 @@ ever reached.
    - **M3c — Real renderer in the extension.** Lift the M1/M2 Metal
      pipeline out of `RendererView.swift` and instantiate it
      server-side, `CAMetalLayer` as a child of `caContext.layer`. The
-     `PhosphorCanvas` API and clock sprite come along unchanged. Done
+     `GenevaCanvas` API and clock sprite come along unchanged. Done
      when the clock ticks live on the desktop.
    - **M3d — Real `snapshot()`.** Live IOSurface-backed render so the
      picker preview tile shows current content (instead of the static
@@ -159,4 +162,4 @@ ever reached.
 ## Debugging
 
 (TBD — likely the same unified logging pattern as `around` once we have
-something running, with a subsystem like `dev.phinze.phosphor-canvas`.)
+something running, with a subsystem like `ph.inze.geneva`.)

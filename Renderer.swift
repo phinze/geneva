@@ -27,7 +27,7 @@ final class Renderer: NSObject {
     private let layer: CAMetalLayer
     private var displayLink: CAMetalDisplayLink?
 
-    private let canvas: PhosphorCanvas
+    private let canvas: GenevaCanvas
     private var lastRenderedVersion: UInt64 = .max
 
     private var pixelVertexBuffer: MTLBuffer?
@@ -43,7 +43,7 @@ final class Renderer: NSObject {
 
     private var startTime: CFTimeInterval = 0
 
-    init(layer: CAMetalLayer, canvas: PhosphorCanvas) {
+    init(layer: CAMetalLayer, canvas: GenevaCanvas) {
         guard let device = MTLCreateSystemDefaultDevice() else {
             fatalError("No Metal device")
         }

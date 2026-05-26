@@ -16,7 +16,7 @@ import ExtensionFoundation
 import Foundation
 
 @main
-final class PhosphorCanvasExtension: NSObject, AppExtension {
+final class GenevaExtension: NSObject, AppExtension {
     override required init() {
         super.init()
 

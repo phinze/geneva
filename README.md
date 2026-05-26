@@ -1,11 +1,12 @@
-# phosphor-canvas
+# geneva
 
 A macOS wallpaper engine that renders 2D pixel art as tilted-3D voxels, in the
-visual style of Apple's "Macintosh" wallpaper.
+visual style of Apple's "Macintosh" wallpaper. Named after the classic Mac
+bitmap font whose ghost haunts the whole aesthetic.
 
-You write to a 2D pixel buffer. phosphor-canvas extrudes each pixel into a
-small 3D quad, tilts the camera, drops a shadow, and renders the whole thing
-over a slowly shifting rainbow backdrop. Every frame is composed fresh at
+You write to a 2D pixel buffer. Geneva extrudes each pixel into a small 3D
+quad, tilts the camera, drops a shadow, and renders the whole thing over a
+slowly shifting rainbow backdrop. Every frame is composed fresh at
 native resolution, so the pixels stay vector-crisp instead of turning into
 rasterized video mush. The aesthetic is classic Mac System 6 viewed from a
 slight angle, with the warmth of CRT phosphor.

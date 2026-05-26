@@ -3,7 +3,7 @@ import simd
 
 /// A built-in pixel art primitive that can paint itself into a `Bitmap`.
 /// Sprites are pure-data values; the actual painting is dispatched here so
-/// `PhosphorCanvas` stays small.
+/// `GenevaCanvas` stays small.
 enum Sprite {
     /// Classic-Mac-style outlined smiley, 64x64. Origin is the top-left of
     /// the 64x64 region.

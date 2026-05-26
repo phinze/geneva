@@ -6,8 +6,8 @@ import os
 /// the unified log immediately (no buffering, no risk of losing entries
 /// when the process is interrupted). Tail with:
 ///
-///     log stream --predicate 'subsystem == "dev.phinze.phosphor-canvas"'
-private let logger = Logger(subsystem: "dev.phinze.phosphor-canvas", category: "extension")
+///     log stream --predicate 'subsystem == "ph.inze.geneva"'
+private let logger = Logger(subsystem: "ph.inze.geneva", category: "extension")
 
 func extensionLog(_ message: String) {
     logger.log("\(message, privacy: .public)")

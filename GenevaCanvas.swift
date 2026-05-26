@@ -35,14 +35,14 @@ struct Camera {
 /// The version stamp lets the renderer skip vertex-buffer rebuilds when the
 /// bitmap hasn't changed since last frame. Any mutation that touches a pixel
 /// bumps it.
-final class PhosphorCanvas {
+final class GenevaCanvas {
     private(set) var bitmap: Bitmap
     private(set) var version: UInt64 = 0
 
     /// Invoked by the renderer at the start of each frame, before it reads
     /// the bitmap. Mutate the canvas here. Typical pattern: clear, then draw
     /// sprites for the current `now`.
-    var onTick: ((PhosphorCanvas, Date) -> Void)?
+    var onTick: ((GenevaCanvas, Date) -> Void)?
 
     /// Tilted-3D camera. Defaults to the M1 super-zoom crop with Apple-ish
     /// yaw/pitch. Mutate freely to reframe.

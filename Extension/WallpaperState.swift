@@ -19,7 +19,7 @@ struct ActiveWallpaper {
     /// lifetime. Nil for surfaces that don't need a live renderer (e.g.
     /// snapshot-only previews, future-us).
     let renderer: Renderer?
-    let canvas: PhosphorCanvas?
+    let canvas: GenevaCanvas?
 }
 
 final class WallpaperState: @unchecked Sendable {

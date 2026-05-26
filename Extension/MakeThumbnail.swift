@@ -63,7 +63,7 @@ let attr: [NSAttributedString.Key: Any] = [
     .foregroundColor: NSColor.black.withAlphaComponent(0.55),
     .paragraphStyle: style,
 ]
-let title = NSAttributedString(string: "phosphor-canvas", attributes: attr)
+let title = NSAttributedString(string: "geneva", attributes: attr)
 let titleSize = title.size()
 title.draw(in: NSRect(
     x: 0,

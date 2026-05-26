@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-APP_NAME="PhosphorCanvas"
+APP_NAME="Geneva"
 SRC=".build/app/$APP_NAME.app"
 DST="/Applications/$APP_NAME.app"
 
@@ -28,6 +28,6 @@ cp -R "$SRC" "$DST"
 echo "Launching..."
 open "$DST"
 
-EXT_LOG="$HOME/Library/Containers/dev.phinze.phosphor-canvas.Extension/Data/Documents/phosphor-canvas-extension.log"
+EXT_LOG="$HOME/Library/Containers/ph.inze.geneva.Extension/Data/Documents/geneva-extension.log"
 echo "Done. Extension log:  $EXT_LOG"
 echo "                      tail -F $EXT_LOG"

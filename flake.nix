@@ -1,5 +1,5 @@
 {
-  description = "phosphor-canvas - tilted-3D-pixel wallpaper engine for macOS";
+  description = "geneva - tilted-3D-pixel wallpaper engine for macOS";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -24,7 +24,7 @@
           shellHook = ''
             unset SDKROOT DEVELOPER_DIR
           '' + pkgs.lib.optionalString (!isDarwin) ''
-            echo "NOTE: phosphor-canvas is a macOS-only project."
+            echo "NOTE: geneva is a macOS-only project."
             echo "This shell provides common tools but no Swift toolchain."
           '';
         };

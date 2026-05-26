@@ -3,7 +3,7 @@ import AppKit
 import QuartzCore
 
 struct RendererView: NSViewRepresentable {
-    let canvas: PhosphorCanvas
+    let canvas: GenevaCanvas
 
     func makeNSView(context: Context) -> RendererNSView {
         RendererNSView(canvas: canvas)
@@ -13,10 +13,10 @@ struct RendererView: NSViewRepresentable {
 }
 
 final class RendererNSView: NSView {
-    private let canvas: PhosphorCanvas
+    private let canvas: GenevaCanvas
     private var renderer: Renderer?
 
-    init(canvas: PhosphorCanvas) {
+    init(canvas: GenevaCanvas) {
         self.canvas = canvas
         super.init(frame: .zero)
         wantsLayer = true
