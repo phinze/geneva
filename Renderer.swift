@@ -142,8 +142,22 @@ final class Renderer: NSObject {
         startTime = CACurrentMediaTime()
         let dl = CAMetalDisplayLink(metalLayer: layer)
         dl.delegate = self
-        dl.add(to: .main, forMode: .default)
+        // .common (not .default) so the link fires regardless of which
+        // mode the runloop happens to be in. Inside the wallpaper
+        // extension process, the main runloop is driven by XPC service
+        // machinery and doesn't sit in .default; adding to .default leaves
+        // the display link silent.
+        dl.add(to: .main, forMode: .common)
         self.displayLink = dl
+    }
+
+    /// Tear down the render loop. `CAMetalDisplayLink.add(to:forMode:)`
+    /// retains the link via the runloop, so dropping `self.displayLink`
+    /// alone leaves it running. Required at shutdown to stop firing
+    /// callbacks into a soon-to-be-released renderer.
+    func stop() {
+        displayLink?.invalidate()
+        displayLink = nil
     }
 
     /// Pixel box height. Zero - pixels are flat tiles. The depth in Apple's

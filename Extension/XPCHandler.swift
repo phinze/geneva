@@ -36,20 +36,44 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             return
         }
 
-        // M3b placeholder: hot pink flat fill so the desktop visibly changes
-        // and we can tell our pipe is the thing painting. M3c replaces this
-        // with the real Metal renderer hosted on a CAMetalLayer.
+        // CAMetalLayer hosting the M1/M2 renderer. drawableSize is in
+        // pixels (frame * scale); the M1/M2 RendererView pattern sets this
+        // from window.backingScaleFactor — here scaleFactor comes from the
+        // creation request instead.
+        let frame = CGRect(origin: .zero, size: destSize)
+        let metalLayer = CAMetalLayer()
+        metalLayer.frame = frame
+        metalLayer.contentsScale = scaleFactor
+        metalLayer.drawableSize = CGSize(
+            width: destSize.width * scaleFactor,
+            height: destSize.height * scaleFactor,
+        )
+
+        // Wrap the CAMetalLayer in a plain CALayer root. Phosphene does the
+        // same for its display layer — CAContext.layer is happier with a
+        // plain CALayer at the root, with renderable layers as sublayers.
         let rootLayer = CALayer()
-        rootLayer.frame = CGRect(origin: .zero, size: destSize)
+        rootLayer.frame = frame
         rootLayer.contentsScale = scaleFactor
-        rootLayer.backgroundColor = CGColor(red: 1.0, green: 0.25, blue: 0.55, alpha: 1.0)
+        rootLayer.addSublayer(metalLayer)
+
+        // Same clock demo App.swift wires up for the windowed renderer.
+        // M3d-ish ambition: route this off the choice config so screensaver
+        // can pick a different sprite than desktop.
+        let canvas = PhosphorCanvas(width: 64, height: 24)
+        canvas.onTick = { canvas, now in
+            canvas.clear()
+            canvas.drawCentered(.clock(format: .hhmmss), now: now)
+        }
+        let renderer = Renderer(layer: metalLayer, canvas: canvas)
+        renderer.start()
 
         caContext.layer = rootLayer
         CATransaction.flush()
 
         if let wallpaperID {
             WallpaperState.shared.store(
-                ActiveWallpaper(caContext: caContext, rootLayer: rootLayer),
+                ActiveWallpaper(caContext: caContext, rootLayer: rootLayer, renderer: renderer, canvas: canvas),
                 wallpaperID: wallpaperID,
             )
         }
@@ -73,6 +97,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     func invalidate(withId id: Any?, reply: @escaping @Sendable ((any Error)?) -> Void) {
         let wallpaperID = extractUUID(from: id)
         let removed = wallpaperID.flatMap { WallpaperState.shared.remove(wallpaperID: $0) }
+        removed?.renderer?.stop()
         extensionLog("invalidate id=\(wallpaperID ?? "nil") cleaned=\(removed != nil) active=\(WallpaperState.shared.activeCount)")
         reply(nil)
     }

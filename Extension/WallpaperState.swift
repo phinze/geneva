@@ -15,6 +15,11 @@ import QuartzCore
 struct ActiveWallpaper {
     let caContext: CAContext
     let rootLayer: CALayer
+    /// Held so the render loop keeps firing across the acquire→invalidate
+    /// lifetime. Nil for surfaces that don't need a live renderer (e.g.
+    /// snapshot-only previews, future-us).
+    let renderer: Renderer?
+    let canvas: PhosphorCanvas?
 }
 
 final class WallpaperState: @unchecked Sendable {

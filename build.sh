@@ -70,10 +70,20 @@ swiftc \
     Extension/SettingsProvider.swift \
     Extension/CodableShims.swift \
     Extension/RuntimeHelpers.swift \
-    Extension/WallpaperState.swift
+    Extension/WallpaperState.swift \
+    Renderer.swift \
+    PhosphorCanvas.swift \
+    Sprite.swift \
+    DigitFont.swift \
+    Bitmap.swift
 
 cp Extension/Info.plist "$EXT_CONTENTS/Info.plist"
 echo -n "XPC!????" > "$EXT_CONTENTS/PkgInfo"
+
+# Shaders need to be in the extension's bundle too — Renderer loads them
+# via Bundle.main, which inside the extension process is the .appex.
+mkdir -p "$EXT_CONTENTS/Resources"
+cp Shaders.metal "$EXT_CONTENTS/Resources/Shaders.metal"
 
 # Generate the picker thumbnail at build time. It's a static placeholder
 # for M3a; M3b will swap in a live preview.
