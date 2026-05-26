@@ -95,6 +95,19 @@ interferes with the toolchain that resolves `swiftc`, `metal`, `metallib`,
 Confirmed working: Swift 6.3.1, Target `arm64-apple-macosx26.0`, SDK
 26.4.1, from `/Library/Developer/CommandLineTools`.
 
+Two build constraints found the hard way during M3a. The dev shell's
+xcbuild stub shadows `xcrun` and refuses to resolve `-sdk macosx`, so
+`build.sh` calls bare `swiftc`/`swift` (which route through
+`xcode-select` via `/usr/bin/`). And the extension binary's entry point
+must be `_NSExtensionMain` from Foundation, not Swift's default `_main`
+— that's the symbol that bootstraps the AppExtension runtime, finds
+the `@main` type via `__swift_as_entry` metadata, and starts the XPC
+accept loop. Xcode's app-extension product type sets
+`LD_ENTRY_POINT = _NSExtensionMain` automatically; with hand-rolled
+`swiftc` we pass `-Xlinker -e -Xlinker _NSExtensionMain`. Without it,
+`init()` runs but the runtime aborts before `accept(connection:)` is
+ever reached.
+
 ## Milestones
 
 1. **M1 — Standalone renderer.** SwiftUI window hosting a `CAMetalLayer`
@@ -105,7 +118,26 @@ Confirmed working: Swift 6.3.1, Target `arm64-apple-macosx26.0`, SDK
    sprite, the obvious Macintosh-flavored demo.
 3. **M3 — Wallpaper extension.** Adopt phosphene's integration pattern.
    Build the `.appex`, embed it, register as a wallpaper provider, ship
-   the canvas to the desktop instead of a window.
+   the canvas to the desktop instead of a window. Split into:
+   - **M3a — Scaffold.** Extension target, codesign, dlopen, Info.plist,
+     XPC handler stubs, settings provider that returns a placeholder
+     entry to the picker. Picker shows us; selecting us doesn't paint
+     anything yet. Done.
+   - **M3b — Cross-process render pipe.** Real `acquire()` that creates
+     a `CAContext.remoteContext()`, hangs a `CALayer` off it, wraps the
+     `contextId` in a `WallpaperRemoteContextXPC` (same NSKeyedArchiver
+     class-remap as settings), and replies. Plus `invalidate()` for
+     cleanup and `snapshot()` for the picker preview. Painting a flat
+     color counts. This is the hard one.
+   - **M3c — Real renderer in the extension.** Lift the M1/M2 Metal
+     pipeline out of `RendererView.swift` and instantiate it
+     server-side, `CAMetalLayer` as a child of `caContext.layer`. The
+     `PhosphorCanvas` API and clock sprite come along unchanged. Done
+     when the clock ticks live on the desktop.
+   - **M3d — Screen saver surface.** Populate the `screenSaver` view
+     model alongside `desktop`, route `acquire()` on content type. Lock
+     screen rides along automatically once `snapshot()` returns a decent
+     poster.
 
 ## What we won't do
 
