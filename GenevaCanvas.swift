@@ -33,8 +33,13 @@ struct Camera {
 /// `onTick` closure.
 ///
 /// The version stamp lets the renderer skip vertex-buffer rebuilds when the
-/// bitmap hasn't changed since last frame. Any mutation that touches a pixel
-/// bumps it.
+/// bitmap hasn't changed since last frame. It advances only when a `tick`
+/// actually changes pixels: the clock demo clears and repaints every frame,
+/// but the drawn `hh:mm:ss` is identical ~59 out of 60 frames, so the version
+/// holds steady and the renderer reuses last frame's geometry. The visible
+/// motion (the rainbow hue shift, and the clock tint that samples it) is
+/// shader-driven from the `time` uniform, so frames still render every tick;
+/// we just don't rebuild vertex buffers for them.
 final class GenevaCanvas {
     private(set) var bitmap: Bitmap
     private(set) var version: UInt64 = 0
@@ -58,12 +63,10 @@ final class GenevaCanvas {
 
     func clear() {
         bitmap = Bitmap(width: bitmap.width, height: bitmap.height)
-        version &+= 1
     }
 
     func draw(_ sprite: Sprite, at origin: SIMD2<Int>, now: Date = Date()) {
         sprite.paint(into: &bitmap, at: origin, now: now)
-        version &+= 1
     }
 
     /// Convenience: center a sprite horizontally and vertically in the canvas
@@ -80,7 +83,19 @@ final class GenevaCanvas {
 
     /// Called by the renderer once per frame to give consumers a chance to
     /// repaint. Safe to call when no `onTick` is registered (no-op).
+    ///
+    /// We snapshot the bitmap, let `onTick` mutate it (clear + redraw), then
+    /// bump `version` only if the pixels actually changed. That keeps the
+    /// renderer from rebuilding identical geometry 60-120 times a second when
+    /// the clock face is the same as last frame. The comparison walks the
+    /// pixel array once per frame, which is trivially cheap next to rebuilding
+    /// thousands of vertices and reallocating two Metal buffers.
     func tick(now: Date) {
+        guard onTick != nil else { return }
+        let previous = bitmap
         onTick?(self, now)
+        if bitmap != previous {
+            version &+= 1
+        }
     }
 }

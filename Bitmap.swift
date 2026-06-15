@@ -3,7 +3,7 @@ import simd
 /// Sparse 2D pixel buffer. Each cell is either nil (unset, won't render) or
 /// an RGBA color. The renderer turns set cells into tilted-3D voxels; unset
 /// cells let the rainbow backdrop show through.
-struct Bitmap {
+struct Bitmap: Equatable {
     let width: Int
     let height: Int
     private var pixels: [SIMD4<Float>?]

@@ -43,6 +43,16 @@ final class Renderer: NSObject {
 
     private var startTime: CFTimeInterval = 0
 
+    /// Display-link frame rate. The whole per-frame render/encode/present
+    /// pipeline runs every tick regardless of whether geometry changed, and
+    /// that pipeline dominates our CPU - so this number, not the geometry
+    /// work, is the main CPU lever. The only thing that actually needs
+    /// smoothness is the rainbow hue (it drifts ~6 deg/sec); the clock only
+    /// needs 1fps. 15fps keeps the gradient fluid at roughly half the cost of
+    /// 30. Lower if you want to push CPU down further and can stomach a
+    /// slightly steppier hue.
+    private static let frameRate: Float = 15
+
     init(layer: CAMetalLayer, canvas: GenevaCanvas) {
         guard let device = MTLCreateSystemDefaultDevice() else {
             fatalError("No Metal device")
@@ -142,6 +152,15 @@ final class Renderer: NSObject {
         startTime = CACurrentMediaTime()
         let dl = CAMetalDisplayLink(metalLayer: layer)
         dl.delegate = self
+        // Cap at 30fps. The whole per-frame render path (encode the 4x MSAA
+        // pass, acquire the drawable, resolve, present across XPC into
+        // WindowServer) runs every tick regardless of whether geometry
+        // changed, and that pipeline - not the geometry rebuild - is what
+        // dominates our CPU. The only thing actually moving frame-to-frame is
+        // the rainbow hue, which drifts at 1/60 per second; 30fps is visually
+        // indistinguishable from 60/120 there and roughly halves that cost.
+        let fps = Renderer.frameRate
+        dl.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
         // .common (not .default) so the link fires regardless of which
         // mode the runloop happens to be in. Inside the wallpaper
         // extension process, the main runloop is driven by XPC service
@@ -193,7 +212,7 @@ final class Renderer: NSObject {
     /// Vertex color stores a per-face shade multiplier (1.0 / front / left).
     /// The actual displayed color is computed in the fragment shader by darkening
     /// the current background tint, so the rendering stays monochrome with the bg.
-    private static func buildPixelVertices(from bitmap: Bitmap) -> [PixelVertex] {
+    static func buildPixelVertices(from bitmap: Bitmap) -> [PixelVertex] {
         var verts: [PixelVertex] = []
         verts.reserveCapacity(bitmap.width * bitmap.height * 18)
         let halfW = Float(bitmap.width) * 0.5
@@ -254,7 +273,7 @@ final class Renderer: NSObject {
     /// Soft drop shadow under the bitmap. Three layers per set pixel at
     /// progressively larger offsets and lower alphas - cheap approximation of
     /// a Gaussian blur, gives a soft halo without a real post-process pass.
-    private static func buildShadowVertices(from bitmap: Bitmap) -> [PixelVertex] {
+    static func buildShadowVertices(from bitmap: Bitmap) -> [PixelVertex] {
         struct Layer {
             let offset: SIMD3<Float>
             let expand: Float
